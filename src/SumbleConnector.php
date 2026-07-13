@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace YourVendor\SaloonApiSdk;
+namespace LaravelGtm\SumbleSdk;
 
-use Saloon\Http\Auth\HeaderAuthenticator;
+use Saloon\Http\Auth\TokenAuthenticator;
 use Saloon\Http\Connector;
 use Saloon\Http\Response;
 use Saloon\RateLimitPlugin\Contracts\RateLimitStore;
@@ -14,7 +14,7 @@ use Saloon\RateLimitPlugin\Traits\HasRateLimits;
 use Saloon\Traits\Plugins\AlwaysThrowOnErrors;
 use Saloon\Traits\Plugins\HasTimeout;
 
-class SaloonConnector extends Connector
+class SumbleConnector extends Connector
 {
     use AlwaysThrowOnErrors;
     use HasRateLimits;
@@ -29,7 +29,6 @@ class SaloonConnector extends Connector
     public function __construct(
         private readonly ?string $baseUrl = null,
         private readonly ?string $token = null,
-        private readonly string $authHeaderName = 'X-Api-Key',
         ?RateLimitStore $rateLimitStore = null,
     ) {
         $this->customRateLimitStore = $rateLimitStore;
@@ -37,16 +36,19 @@ class SaloonConnector extends Connector
 
     public function resolveBaseUrl(): string
     {
-        return rtrim($this->baseUrl ?? 'https://api.example.com', '/');
+        return rtrim($this->baseUrl ?? 'https://api.sumble.com/v8', '/');
     }
 
-    protected function defaultAuth(): ?HeaderAuthenticator
+    /**
+     * Sumble authenticates with a Bearer token (`Authorization: Bearer <api_token>`).
+     */
+    protected function defaultAuth(): ?TokenAuthenticator
     {
         if ($this->token === null || $this->token === '') {
             return null;
         }
 
-        return new HeaderAuthenticator($this->token, $this->authHeaderName);
+        return new TokenAuthenticator($this->token);
     }
 
     protected function defaultHeaders(): array
