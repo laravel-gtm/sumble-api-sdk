@@ -39,11 +39,9 @@ class SearchPrioritySignalsRequest extends Request implements HasBody
      */
     protected function defaultBody(): array
     {
-        if ($this->filter === null) {
-            return [];
-        }
+        $filter = $this->filter?->toArray() ?? [];
 
-        return ['filter' => $this->filter->toArray()];
+        return ['filter' => $filter === [] ? (object) [] : $filter];
     }
 
     public function createDtoFromResponse(Response $response): PrioritySignalsResponse

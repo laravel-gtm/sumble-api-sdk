@@ -9,6 +9,7 @@ use LaravelGtm\SumbleSdk\ValueObjects\PrioritySignalsFilter;
 use LaravelGtm\SumbleSdk\ValueObjects\SignalsFilter;
 use Saloon\Http\Faking\MockClient;
 use Saloon\Http\Faking\MockResponse;
+use Saloon\Repositories\Body\JsonBodyRepository;
 
 it('searches signals with a composed filter', function (): void {
     $mockClient = new MockClient([
@@ -73,9 +74,15 @@ it('searches signals with no filter at all', function (): void {
 
     expect($response->signals)->toBe([]);
 
-    /** @var array<string, mixed> $body */
-    $body = $mockClient->getLastPendingRequest()?->body()?->all();
-    expect($body)->toBe([]);
+    $body = $mockClient->getLastPendingRequest()?->body();
+    expect($body)->toBeInstanceOf(JsonBodyRepository::class);
+
+    if (! $body instanceof JsonBodyRepository) {
+        throw new RuntimeException('Expected a JSON request body.');
+    }
+
+    expect($body->all())->toEqual(['filter' => (object) []]);
+    expect((string) $body)->toBe('{"filter":{}}');
 });
 
 it('searches priority signals', function (): void {
@@ -115,4 +122,29 @@ it('searches priority signals', function (): void {
         'organization_ids' => [31],
         'job_post_ids' => [789],
     ]);
+});
+
+it('searches priority signals with no filter at all', function (): void {
+    $mockClient = new MockClient([
+        SearchPrioritySignalsRequest::class => MockResponse::make([
+            'id' => 'aa0e8400-e29b-41d4-a716-446655440003',
+            'credits_used' => 0,
+            'credits_remaining' => 6541,
+            'priority_signals' => [],
+        ], 200),
+    ]);
+
+    $response = sumbleSdk($mockClient)->signals()->priority();
+
+    expect($response->prioritySignals)->toBe([]);
+
+    $body = $mockClient->getLastPendingRequest()?->body();
+    expect($body)->toBeInstanceOf(JsonBodyRepository::class);
+
+    if (! $body instanceof JsonBodyRepository) {
+        throw new RuntimeException('Expected a JSON request body.');
+    }
+
+    expect($body->all())->toEqual(['filter' => (object) []]);
+    expect((string) $body)->toBe('{"filter":{}}');
 });
