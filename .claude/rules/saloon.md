@@ -482,7 +482,7 @@ class GetStatusRequest extends SoloRequest
 
     public function resolveEndpoint(): string
     {
-        return 'https://api.sumble.com/v8/status';
+        return 'https://api.sumble.com/v9/status';
     }
 }
 

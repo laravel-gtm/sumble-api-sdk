@@ -14,7 +14,7 @@ it('resolves custom base urls without trailing slash', function (): void {
 it('defaults to the sumble api host when no base url is set', function (): void {
     $connector = new SumbleConnector;
 
-    expect($connector->resolveBaseUrl())->toBe('https://api.sumble.com/v8');
+    expect($connector->resolveBaseUrl())->toBe('https://api.sumble.com/v9');
 });
 
 it('returns null default auth when token is missing', function (): void {

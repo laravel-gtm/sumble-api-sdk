@@ -36,7 +36,7 @@ class SumbleConnector extends Connector
 
     public function resolveBaseUrl(): string
     {
-        return rtrim($this->baseUrl ?? 'https://api.sumble.com/v8', '/');
+        return rtrim($this->baseUrl ?? 'https://api.sumble.com/v9', '/');
     }
 
     /**
@@ -60,12 +60,14 @@ class SumbleConnector extends Connector
     }
 
     /**
+     * Sumble allows 10 requests per second per user, aggregated across all endpoints.
+     *
      * @return array<int, Limit>
      */
     protected function resolveLimits(): array
     {
         return [
-            Limit::allow(60)->everyMinute()->name('default'),
+            Limit::allow(10)->everySeconds(1)->name('default'),
         ];
     }
 
