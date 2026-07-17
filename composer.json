@@ -1,6 +1,6 @@
 {
     "name": "laravel-gtm/sumble-sdk",
-    "description": "Laravel-ready PHP API SDK boilerplate built with Saloon (template repository).",
+    "description": "Laravel-ready PHP SDK for the Sumble v9 API, built with Saloon.",
     "type": "library",
     "license": "MIT",
     "require": {

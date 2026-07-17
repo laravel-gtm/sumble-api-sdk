@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LaravelGtm\SumbleSdk\ValueObjects;
 
 use LaravelGtm\SumbleSdk\Enums\EntityType;
+use LaravelGtm\SumbleSdk\Enums\Granularity;
 
 /**
  * A per-entity metric selection for the `/organizations` endpoint.
@@ -16,14 +17,14 @@ final readonly class EntitySelection
 {
     /**
      * @param  list<string>|'all'|null  $metrics  Metric names valid for the type, or "all".
-     * @param  'aggregate'|'exploded'|null  $granularity  Required for (and only valid on) `technology_category`.
+     * @param  Granularity|null  $granularity  Required for (and only valid on) `technology_category`.
      * @param  string|null  $since  Scope counts to activity since this date (YYYY-MM-DD).
      */
     public function __construct(
         public EntityType $type,
         public string $term,
         public array|string|null $metrics = 'all',
-        public ?string $granularity = null,
+        public ?Granularity $granularity = null,
         public ?string $since = null,
     ) {}
 
@@ -42,7 +43,7 @@ final readonly class EntitySelection
         }
 
         if ($this->granularity !== null) {
-            $data['granularity'] = $this->granularity;
+            $data['granularity'] = $this->granularity->value;
         }
 
         if ($this->since !== null) {

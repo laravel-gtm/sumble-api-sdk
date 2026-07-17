@@ -1,8 +1,8 @@
 ## sumble-sdk (`laravel-gtm/sumble-sdk`)
 
-Saloon 4 SDK for the Sumble API (`https://api.sumble.com/v8`). V1 wraps three
-endpoints: account (organization) lookup/enrichment, finding people at an
-account, and person contact-info enrichment.
+Saloon 4 SDK for the Sumble v9 API (`https://api.sumble.com/v9`) — technology
+adoption, people, job-post, team, and signal data for organizations. The SDK
+wraps every documented v9 endpoint.
 
 ### Setup
 
@@ -15,91 +15,86 @@ Environment:
 
 ```
 SUMBLE_TOKEN=your-sumble-api-token
-SUMBLE_BASE_URL=https://api.sumble.com/v8   # optional; this is the default
+SUMBLE_BASE_URL=https://api.sumble.com/v9   # optional; this is the default
 ```
 
-Auth is a Bearer token (`Authorization: Bearer <SUMBLE_TOKEN>`).
+Auth is a Bearer token (`Authorization: Bearer <SUMBLE_TOKEN>`). The connector
+throws on 4xx/5xx (`AlwaysThrowOnErrors`) and rate limits to 10 requests/second
+(matching the API). HTTP 402 means insufficient credits — the API pre-checks
+affordability before doing any work.
 
-### Usage
+### Entry point and resources
 
-Resolve the SDK from the container (`app(SumbleSdk::class)`) or build it
-standalone (`SumbleSdk::make(token: '...')`). Every response DTO exposes
-`creditsUsed` / `creditsRemaining` for credit-aware handling.
+Resolve `LaravelGtm\SumbleSdk\SumbleSdk` from the container (`app(SumbleSdk::class)`)
+or build it standalone (`SumbleSdk::make(token: '...')`). Endpoints are grouped
+into resources:
 
-### Account lookup
+| Resource | Methods | Endpoints |
+| --- | --- | --- |
+| `$sdk->organizations()` | `match()`, `search()`, `signals()`, `intelligenceBrief()` | `POST /organizations`, `GET /organizations/{id}/signals`, `GET /organizations/{id}/intelligence-brief` |
+| `$sdk->people()` | `enrich()`, `search()`, `poll()`, `wait()` | `POST /people` (asynchronous — kickoff + poll) |
+| `$sdk->jobs()` | `match()`, `search()`, `lookupTitles()` | `POST /jobs`, `POST /jobs/title-lookup` |
+| `$sdk->teams()` | `match()`, `search()` | `POST /teams` |
+| `$sdk->technologies()` | `find()`, `lookup()`, `lookupCategories()` | `POST /technologies/find`, `/technologies/lookup`, `/technologies/categories/lookup` |
+| `$sdk->projects()` | `lookup()` | `POST /projects/lookup` |
+| `$sdk->signals()` | `search()`, `priority()` | `POST /signals`, `POST /signals/priority` |
+| `$sdk->organizationLists()` | `all()`, `get()`, `create()`, `addOrganizations()`, `setIncludeInSignals()`, `setDeleted()` | `/organization-lists...` |
+| `$sdk->contactLists()` | `all()`, `get()`, `create()`, `addPeople()` | `/contact-lists...` |
+| `$sdk->support()` | `reportDataQualityIssue()`, `submitRequest()` | `POST /support/data-quality`, `POST /support` |
 
-@verbatim
-<code-snippet name="Look up an account by domain with firmographic signals" lang="php">
-use LaravelGtm\SumbleSdk\Enums\EntityType;
-use LaravelGtm\SumbleSdk\Enums\OrganizationAttribute;
-use LaravelGtm\SumbleSdk\ValueObjects\EntitySelection;
+`$sdk->findAccountByDomain('acme.com', ...)` is a convenience wrapper around
+`organizations()->match()` with `limit: 1`.
 
-$response = app(\LaravelGtm\SumbleSdk\SumbleSdk::class)->findAccountByDomain('laravel.com',
+### The composable core-data pattern
+
+Organizations, people, jobs, and teams share one shape: provide **either** a
+list to resolve (match/list mode) **or** a filter to search (search mode), then
+a select block chooses exactly which attributes come back — you only pay for
+what you request. Attribute enums (`OrganizationAttribute`, `PersonAttribute`,
+`JobAttribute`, `TeamAttribute`) enumerate the valid selections; filters and
+nested selections are value objects under `LaravelGtm\SumbleSdk\ValueObjects`.
+
+```php
+$response = $sdk->organizations()->match(
+    [OrganizationInput::domain('stripe.com')],
     attributes: [OrganizationAttribute::Name, OrganizationAttribute::EmployeeCount],
-    entities: [new EntitySelection(EntityType::Technology, 'Laravel', ['job_post_count'])],
+    entities: [new EntitySelection(EntityType::Technology, 'python', ['job_post_count'])],
 );
+```
 
-$row = $response->organizations[0] ?? null;
-$name = $row?->attributes?->name;
-$laravelJobPosts = $row?->entities[0]?->jobPostCount;
-</code-snippet>
-@endverbatim
+Advanced query strings (e.g. `technology EQ 'kubernetes' AND country EQ 'US'`)
+are passed verbatim in filters. Resolve technology/project/job-title terms to
+canonical slugs first via `$sdk->technologies()`, `$sdk->projects()`, and
+`$sdk->jobs()->lookupTitles()`.
 
-### Additional contacts + contact enrichment
+### The asynchronous people endpoint
 
-@verbatim
-<code-snippet name="Find people at an account, then reveal a contact's email" lang="php">
-$sdk = app(\LaravelGtm\SumbleSdk\SumbleSdk::class);
+`POST /people` is async in both modes. `enrich()`/`search()` validate, pre-check
+credits, and return a pending `PeopleResponse` with `requestId`. Poll with
+`$sdk->people()->poll($requestId)` or block with `wait($requestId)` (throws
+`AsyncRequestFailedException` / `AsyncRequestTimedOutException`). Credits are
+charged once, on the first `succeeded` poll. Contact attributes (`email`,
+`phone`) are never part of `attributes: 'all'` — request them explicitly, list
+mode only, max 25 people per request.
 
-// Surface N as a config value in the consumer.
-$people = $sdk->findPeople(domain: 'laravel.com', limit: 3);
+### Credit awareness
 
-foreach ($people->people as $person) {
-    $contact = $sdk->enrichPerson($person->id, includeEmail: true);
-    $emails = $contact->contactInfo?->emails ?? [];
-}
-</code-snippet>
-@endverbatim
+Every response DTO exposes `creditsUsed` and `creditsRemaining`. Notable costs:
+email reveal 10 credits, phone reveal 80 (first reveal only), input-email
+resolution 20, intelligence brief 50, signals 1 per signal returned. Unmatched
+inputs are free. Prefer selecting only needed attributes over `'all'` — `'all'`
+grows (and its cost grows) as Sumble adds attributes.
 
 ### Testing
 
-@verbatim
-<code-snippet name="Mock a Sumble request in a Pest test" lang="php">
-use LaravelGtm\SumbleSdk\Requests\EnrichPersonRequest;
-use Saloon\Http\Faking\MockClient;
-use Saloon\Http\Faking\MockResponse;
+Use Saloon's `MockClient` keyed by request class with `MockResponse::make()`;
+`Config::preventStrayRequests()` is enabled in `tests/Pest.php`. Disable the
+rate-limit plugin in tests (`$connector->useRateLimitPlugin(false)`) — the
+in-memory store is static and trips across tests.
 
-it('enriches a person', function (): void {
-    $mockClient = new MockClient([
-        EnrichPersonRequest::class => MockResponse::make([
-            'id' => 'x', 'credits_used' => 10, 'credits_remaining' => 1,
-            'url' => 'https://sumble.com/people/1001', 'linkedin_url' => null,
-            'contact_info' => ['emails' => ['a@laravel.com'], 'phone' => null],
-            'cached' => false,
-        ], 200),
-    ]);
+### Researching the API
 
-    // sumbleSdk() helper lives in tests/Pest.php
-    $response = sumbleSdk($mockClient)->enrichPerson(1001, includeEmail: true);
-
-    expect($response->contactInfo?->emails)->toBe(['a@laravel.com']);
-    $mockClient->assertSent(EnrichPersonRequest::class);
-});
-</code-snippet>
-@endverbatim
-
-### Important notes
-
-- **Rate limit:** 60 requests/minute; a `429` backs off for 60s. Errors throw
-  (`AlwaysThrowOnErrors`); insufficient credits return HTTP `402`.
-- **Credits:** email reveal = 10 credits (first per person), phone = 80; repeats
-  are free and reported as `cached: true`. Paid org attributes cost 1 credit each.
-- **Async caveat:** the unified `POST /people` is async on v8; this SDK uses the
-  synchronous `/people/find` and `/people/enrich` sub-endpoints instead.
-- **No last-updated timestamp:** Sumble's org response exposes no per-record
-  recency field (only sort columns). A recency-based trust rule against another
-  system cannot rely on a Sumble timestamp — use a fallback rule.
-- **Out of scope (V1):** `/jobs`, `/teams`, `/signals`, list-management, and
-  intelligence-brief endpoints are intentionally not wrapped. Add on demand.
-- Adding a request class: never name a promoted property `query`, `headers`,
-  `config`, or `method` — they collide with Saloon's base `Request`.
+When behavior, fields, or credit rules are unclear, do not guess: use the
+`sumble-docs-research` skill to query Sumble's documentation MCP server
+(`https://docs.sumble.com/~gitbook/mcp`) — every endpoint page embeds the full
+OpenAPI schema.
